@@ -49,6 +49,8 @@ local players = {10, 20, 30} --there should be a channel for every mirror client
 local drives = {"drive_70", "drive_69", "drive_68"} --there should be a drive name for every mirror client--
 local betting = {{}}
 local text = {{}}
+local allInSelected = {}
+local allInConfirmed = {}
 
 --Game Buttons--
 local buttons = {
@@ -64,6 +66,19 @@ local button = {
 }
 
 --Functions--
+local function playAllInWin()
+    local speaker = peripheral.find("speaker")
+    if not speaker then return end
+
+    -- A rising fanfare followed by a short jackpot flourish.
+    local notes = {12, 16, 19, 24, 19, 24, 21, 24, 19, 24}
+    for _, pitch in ipairs(notes) do
+        local ok = pcall(speaker.playNote, "pling", 1, pitch)
+        if not ok then return end
+        sleep(0.12)
+    end
+end
+
 function balance(account, ATM, pin)
     local msg = {"bal", account, ATM, pin}
     rednet.send(server, msg, "banking")
@@ -485,7 +500,7 @@ function allStand()
         table.insert(cards.dealer, card)
         dTotal = getTotal(cards.dealer)
         drawScreen(0, false, false, false)
-        if dTotal >= 21 then
+        if dTotal > 21 then
             return true, ress
         end
     end
@@ -560,10 +575,10 @@ function mirrorGame(gPlayer, playerNum)
                                 end
 
                                 if table.maxn(cards.player[playerNum]) > 6 then
-                                    --Got 7 cards win out bust--
+                                    --Seven cards: end the turn and wait for the dealer.
                                     backgroundRem(colours.green, gPlayer)
                                     textRem(colours.black, gPlayer)
-                                    writeCenterRem("Win", 6, gPlayer)
+                                    writeCenterRem("Stand", 6, gPlayer)
                                     return
                                 end
                             end
@@ -604,6 +619,8 @@ m = peripheral.wrap(monSide)
 term.redirect(m)
 
 while true do
+    allInSelected = {}
+    allInConfirmed = {}
     -- Return cards inserted while the previous round was settling.
     for _, drive in pairs(drives) do
         if peripheral.getType(drive) == "drive" and disk.isPresent(drive) then
@@ -694,11 +711,13 @@ while true do
                                 betting[pNum][5] = 0
                                 text[pNum][1] = ""
                                 text[pNum][2] = ""
+                                allInSelected[pNum] = nil
                                 clearScreenRem(true, true, players[pNum])
                             elseif betting[pNum][1] and data[5][4] == 17 and data[5][3] >= 3 and data[5][3] <= 10 then
                                 local allInAmount = betting[pNum][5]
                                 if allInAmount and allInAmount > 0 then
                                     text[pNum][1] = tostring(allInAmount)
+                                    allInSelected[pNum] = allInAmount
                                     backgroundRem(colours.green, players[pNum])
                                     textRem(colours.black, players[pNum])
                                     lineRem(13, players[pNum])
@@ -721,6 +740,7 @@ while true do
                                 if (isKey) then
                                     if keyNum == 10 then
                                         if string.len(text[pNum][1]) > 0 then
+                                            allInSelected[pNum] = nil
                                             text[pNum][1] = string.sub(text[pNum][1], 1, string.len(text[pNum][1]) -1)
                                             backgroundRem(colours.green, players[pNum])
                                             textRem(1, players[pNum])
@@ -741,6 +761,8 @@ while true do
                                                         writeCenterRem("You cant undo this but if you walk away", 14, players[pNum])
                                                         writeCenterRem("your card wont be saved!", 15, players[pNum])
                                                         betting[pNum][2] = true
+                                                        allInConfirmed[pNum] = allInSelected[pNum] ~= nil
+                                                            and tonumber(text[pNum][1]) == allInSelected[pNum]
                                                         if not bettingDeadline then
                                                             bettingDeadline = os.epoch("utc") + 10000
                                                         end
@@ -767,6 +789,7 @@ while true do
                                         end
                                     elseif keyNum >= 0 and keyNum <= 9 then
                                         if string.len(text[pNum][1]) < 5 then
+                                            allInSelected[pNum] = nil
                                             text[pNum][1] = text[pNum][1].. keyNum
                                             backgroundRem(colours.green, players[pNum])
                                             textRem(1, players[pNum])
@@ -872,6 +895,7 @@ while true do
                 textRem(colours.red, v)
                 writeCenterRem("Win", 6, v)
                 soundRem("win", v)
+                if allInConfirmed[k] then playAllInWin() end
                 cash = cash * 2
             else
                 writeCenterRem("Error. Returning money", 6, v)
@@ -914,6 +938,7 @@ while true do
                 textRem(colours.red, v)
                 writeCenterRem("Win", 6, v)
                 soundRem("win", v)
+                if allInConfirmed[k] then playAllInWin() end
                 cash = cash * 2
             elseif Gres[k] == 2 then
                 writeCenterRem("Lose", 6, v)
