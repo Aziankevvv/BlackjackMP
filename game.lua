@@ -1,6 +1,6 @@
 --Blackjack Multiplayer--
 
-local vers = "0.5"
+local vers = "1.0"
 
 --Made by Mavric--
 --How to setup is on my youtube channel--
@@ -40,27 +40,19 @@ local mCords = {
 
 --Settings--
 local atm = "casino_1"
-local bankSide = "right"
-local monSide = "top"
+local bankSide = "left"
+local monSide = "right"
 local modemSide = "bottom"
 local server = 6829
 local mainC = 5 --channel for sending stuff to the server--
-local players = {70, 69, 68} --there should be a channel for every mirror client--
-local drives = {"drive_0", "drive_1", "drive_2"} --there should be a drive name for every mirror client--
+local players = {10, 20, 30} --there should be a channel for every mirror client--
+local drives = {"drive_70", "drive_69", "drive_68"} --there should be a drive name for every mirror client--
 local betting = {{}}
 local text = {{}}
-local speaker = peripheral.find("speaker")
-
-local outcomeSounds = {
-    bust = {"basedrum", {12, 8}},
-    win = {"pling", {16, 20}},
-    lose = {"bass", {8, 5}},
-    push = {"bell", {12, 12}}
-}
 
 --Game Buttons--
 local buttons = {
---text, x
+--text, xpcall(
     {"Stand", 18, colors.black,},
     {"Hit", 24, colors.gray},
     {"Double", 28, colors.red}
@@ -72,22 +64,6 @@ local button = {
 }
 
 --Functions--
-function playOutcomeSound(outcome)
-    if not speaker then
-        return
-    end
-
-    local sound = outcomeSounds[outcome]
-    if not sound then
-        return
-    end
-
-    for _, pitch in ipairs(sound[2]) do
-        speaker.playNote(sound[1], 1, pitch)
-        sleep(0.12)
-    end
-end
-
 function balance(account, ATM, pin)
     local msg = {"bal", account, ATM, pin}
     rednet.send(server, msg, "banking")
@@ -156,6 +132,10 @@ end
 function writeRem(text, player)
     local msg = {"write", text}
     modem.transmit(player, mainC, msg)
+end
+
+function soundRem(name, player)
+    modem.transmit(player, mainC, {"sound", name})
 end
 
 function picRem(picName, x, y, player)
@@ -353,22 +333,27 @@ function getPlayer(channel)
     return false
 end
 
-function pinpad(key, eventType)
-    local keyCode = tonumber(key)
+function pinpad(eventType, value)
+    -- Printable input is handled only through the char event.
+    -- The accompanying key event describes the same physical keypress,
+    -- so accepting digits from both events would enter a digit twice.
+    if eventType == "char" then
+        if value == "." then
+            return true, 10 -- Backspace behaviour retained from the original.
+        end
 
-    if eventType == "key" then
-        if keyCode == 259 then
+        local number = tonumber(value)
+        if number and number >= 0 and number <= 9 then
+            return true, number
+        end
+
+    elseif eventType == "key" then
+        -- Use the keys API instead of hard-coded key-code numbers.
+        if value == keys.backspace then
             return true, 10
-        elseif keyCode == 257 or keyCode == 335 then
+        elseif value == keys.enter or value == keys.numPadEnter then
             return true, 11
         end
-        return false
-    end
-
-    if key == "." then
-        return true, 10
-    elseif keyCode and keyCode >= 0 and keyCode <= 9 then
-        return true, keyCode
     end
 
     return false
@@ -622,7 +607,7 @@ while true do
                     if (betting[pNum][1]) then
                         if (betting[pNum][3]) then
                             if (betting[pNum][2] == false) then
-                                local isKey, keyNum = pinpad(data[5][2], data[5][1])
+                                local isKey, keyNum = pinpad(data[5][1], data[5][2])
                                 if (isKey) then
                                     if keyNum == 10 then
                                         if string.len(text[pNum][1]) > 0 then
@@ -689,7 +674,7 @@ while true do
                     else
                         if (betting[pNum][3]) then
                             if (betting[pNum][2] == false) then
-                                local isKey, keyNum = pinpad(data[5][2], data[5][1])
+                                local isKey, keyNum = pinpad(data[5][1], data[5][2])
                                 if (isKey) then
                                     if keyNum == 10 then
                                         if string.len(text[pNum][2]) > 0 then
@@ -765,14 +750,14 @@ while true do
             textRem(colours.black, v)
             local cash = tonumber(text[k][1])
             if Gres[k] == 10 then
-                playOutcomeSound("bust")
                 writeCenterRem("Bust", 6, v)
+                soundRem("bust", v)
                 cash = 0
             elseif Gres[k] == 11 then
-                playOutcomeSound("win")
                 textRem(colours.red, v)
                 writeCenterRem("Win", 6, v)
-                cash = cash + math.floor(cash * 0.95)
+                soundRem("win", v)
+                cash = cash * 2
             else
                 writeCenterRem("Error. Returning money", 6, v)
             end
@@ -811,21 +796,21 @@ while true do
             if Gres[k] == 0 then
                 writeCenterRem("Error. Returning money", 6, v)
             elseif Gres[k] == 1 then
-                playOutcomeSound("win")
                 textRem(colours.red, v)
                 writeCenterRem("Win", 6, v)
-                cash = cash + math.floor(cash * 0.95)
+                soundRem("win", v)
+                cash = cash * 2
             elseif Gres[k] == 2 then
-                playOutcomeSound("lose")
                 writeCenterRem("Lose", 6, v)
+                soundRem("lose", v)
                 cash = 0
             elseif Gres[k] == 3 then
-                playOutcomeSound("push")
                 textRem(colours.white, v)
                 writeCenterRem("Push", 6, v)
+                soundRem("push", v)
             elseif Gres[k] == 10 then
-                playOutcomeSound("bust")
                 writeCenterRem("Bust", 6, v)
+                soundRem("bust", v)
                 cash = 0
             else
                 writeCenterRem("Error. Returning money", 6, v)
@@ -834,6 +819,7 @@ while true do
                 local suc, res = deposit(betting[k][4], cash, atm, text[k][2])
                 if (suc) then
                     writeCenterRem("Deposited your winings of: ".. cash, 7, v)
+                    soundRem("deposit", v)
                 else
                     textRem(colours.black, v)
                     writeCenterRem("Error: ".. res, 7, v)
