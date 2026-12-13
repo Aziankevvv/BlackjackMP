@@ -49,7 +49,6 @@ local players = {10, 20, 30} --there should be a channel for every mirror client
 local drives = {"drive_70", "drive_69", "drive_68"} --there should be a drive name for every mirror client--
 local betting = {{}}
 local text = {{}}
-local activePlayer = nil
 
 --Game Buttons--
 local buttons = {
@@ -208,22 +207,6 @@ end
 function writeCenterRem(text, y, player)
     cursorRem(math.floor(26 - (string.len(text) / 2)), y, player)
     writeRem(text, player)
-end
-
-local function showAvailablePlayers()
-    for _, player in pairs(players) do
-        clearScreenRem(true, true, player)
-    end
-end
-
-local function showBusyPlayers()
-    for index, player in pairs(players) do
-        if index ~= activePlayer then
-            clearScreenRem(true, false, player)
-            writeCenterRem("Table in use", 13, player)
-            writeCenterRem("Please wait for the next round", 14, player)
-        end
-    end
 end
 
 function checkX(x, y)
@@ -567,7 +550,6 @@ m = peripheral.wrap(monSide)
 term.redirect(m)
 
 while true do
-    activePlayer = nil
     -- Return cards inserted while the previous round was settling.
     for _, drive in pairs(drives) do
         if peripheral.getType(drive) == "drive" and disk.isPresent(drive) then
@@ -589,11 +571,31 @@ while true do
     }
 
     clearScreen(true)
-    showAvailablePlayers()
+    for _, player in pairs(players) do
+        clearScreenRem(true, true, player)
+    end
 
     --Betting loop--
     local loop = true
+    local bettingDeadline = nil
+    local countdownTimer = nil
+    local lastCountdown = nil
     while loop do
+        if bettingDeadline then
+            local seconds = math.max(0, math.ceil((bettingDeadline - os.epoch("utc")) / 1000))
+            if seconds ~= lastCountdown then
+                for _, player in pairs(players) do
+                    backgroundRem(colours.green, player)
+                    textRem(colours.yellow, player)
+                    lineRem(16, player)
+                    writeCenterRem("Game starts in " .. seconds .. "s", 16, player)
+                end
+                lastCountdown = seconds
+            end
+            if seconds == 0 then break end
+            if countdownTimer then os.cancelTimer(countdownTimer) end
+            countdownTimer = os.startTimer(math.max(0, math.min(1, (bettingDeadline - os.epoch("utc")) / 1000)))
+        end
         local isP = false
         local pNum = 0
         local tNum = 0
@@ -605,12 +607,21 @@ while true do
                 disk.eject(data[2])
                 if id ~= nil then
                     if betting[pNum][3] == false then
-                        if activePlayer == nil then
-                            activePlayer = pNum
+                        local alreadyInUse = false
+                        for otherPlayer, otherBet in pairs(betting) do
+                            if otherPlayer ~= pNum and otherBet[3] and otherBet[4] == id then
+                                alreadyInUse = true
+                                break
+                            end
+                        end
+                        if alreadyInUse then
+                            clearScreenRem(true, false, players[pNum])
+                            writeCenterRem("Account already in use!", 12, players[pNum])
+                            writeCenterRem("Insert a different card", 13, players[pNum])
+                        else
                             drawBetRem(true, id, players[pNum])
                             betting[pNum][3] = true
                             betting[pNum][4] = id
-                            showBusyPlayers()
                         end
                     end
                 end
@@ -628,8 +639,7 @@ while true do
                                 betting[pNum][5] = 0
                                 text[pNum][1] = ""
                                 text[pNum][2] = ""
-                                activePlayer = nil
-                                showAvailablePlayers()
+                                clearScreenRem(true, true, players[pNum])
                             end
                         end
                     end
@@ -661,7 +671,9 @@ while true do
                                                         writeCenterRem("You cant undo this but if you walk away", 14, players[pNum])
                                                         writeCenterRem("your card wont be saved!", 15, players[pNum])
                                                         betting[pNum][2] = true
-                                                        loop = false
+                                                        if not bettingDeadline then
+                                                            bettingDeadline = os.epoch("utc") + 10000
+                                                        end
                                                     else
                                                         writeCenterRem("Error: ".. res, 13, players[pNum])
                                                     end
@@ -679,9 +691,7 @@ while true do
                                                     betting[pNum][5] = 0
                                                     text[pNum][1] = ""
                                                     text[pNum][2] = ""
-                                                    activePlayer = nil
-                                                    sleep(3)
-                                                    showAvailablePlayers()
+                                                    writeCenterRem("Please insert card again", 14, players[pNum])
                                                 end
                                             end
                                         end
@@ -723,12 +733,10 @@ while true do
                                                 betting[pNum][3] = false
                                                 betting[pNum][4] = 0
                                                 text[pNum][2] = ""
-                                                activePlayer = nil
                                                 clearScreenRem(true, false, players[pNum])
                                                 backgroundRem(colours.green, players[pNum])
                                                 writeCenterRem(res, 13, players[pNum])
-                                                sleep(3)
-                                                showAvailablePlayers()
+                                                writeCenterRem("Please insert card again", 14, players[pNum])
                                             end
                                         end
                                     elseif keyNum >= 0 and keyNum <= 9 then
@@ -765,7 +773,16 @@ while true do
     table.insert(cards.dealer, card)
 
     --Main loop--
-    local roundPlayers = {[activePlayer] = players[activePlayer]}
+    local roundPlayers = {}
+    for index, player in pairs(players) do
+        if betting[index][2] then
+            roundPlayers[index] = player
+        else
+            clearScreenRem(true, false, player)
+            writeCenterRem("Round in progress", 13, player)
+            writeCenterRem("Please wait for the next round", 14, player)
+        end
+    end
     for k, v in pairs(roundPlayers) do
         mirrorGame(v, k)
     end
