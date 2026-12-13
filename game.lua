@@ -45,10 +45,18 @@ local monSide = "top"
 local modemSide = "bottom"
 local server = 6829
 local mainC = 5 --channel for sending stuff to the server--
-local players = {10, 20, 30} --there should be a channel for every mirror client--
+local players = {70, 69, 68} --there should be a channel for every mirror client--
 local drives = {"drive_0", "drive_1", "drive_2"} --there should be a drive name for every mirror client--
 local betting = {{}}
 local text = {{}}
+local speaker = peripheral.find("speaker")
+
+local outcomeSounds = {
+    bust = {"basedrum", {12, 8}},
+    win = {"pling", {16, 20}},
+    lose = {"bass", {8, 5}},
+    push = {"bell", {12, 12}}
+}
 
 --Game Buttons--
 local buttons = {
@@ -64,6 +72,22 @@ local button = {
 }
 
 --Functions--
+function playOutcomeSound(outcome)
+    if not speaker then
+        return
+    end
+
+    local sound = outcomeSounds[outcome]
+    if not sound then
+        return
+    end
+
+    for _, pitch in ipairs(sound[2]) do
+        speaker.playNote(sound[1], 1, pitch)
+        sleep(0.12)
+    end
+end
+
 function balance(account, ATM, pin)
     local msg = {"bal", account, ATM, pin}
     rednet.send(server, msg, "banking")
@@ -168,7 +192,7 @@ function clearScreenRem(idle, insert, Splayer)
     writeRem("Blackjack Mirror OS ", Splayer)
     cursorRem(1, 2, Splayer)
     textRem(colours.yellow, Splayer)
-    writeRem("Made By Mavric, Please Report Bugs", Splayer)
+    writeRem("Made By Aziankevvv, Please Report Bugs", Splayer)
     if (idle) then
         picRem("logo", 20, 4, Splayer)
         if (insert) then
@@ -229,7 +253,7 @@ function clearScreen(insert)
     term.write(vers)
     term.setCursorPos(1, 2)
     term.setTextColour(colours.yellow)
-    term.write("Made By Mavric, Please Report Bugs")
+    term.write("Made By Aziankevvv, Please Report Bugs")
     if (insert) then
         local pic = paintutils.loadImage("/blackjackMP/logo.nfp")
         paintutils.drawImage(pic, 20, 14)
@@ -329,20 +353,24 @@ function getPlayer(channel)
     return false
 end
 
-function pinpad(key)
-    if (key == ".") then
-        return true, 10
-    else
-        if (tonumber(key)) then
-            if tonumber(key) == 259 then
-                return true, 10
-            elseif (tonumber(key) == 257 or tonumber(key) == 335) then
-                return true, 11
-            elseif tonumber(key) >= 0 and tonumber(key) <= 9 then
-                return true, tonumber(key)
-            end
+function pinpad(key, eventType)
+    local keyCode = tonumber(key)
+
+    if eventType == "key" then
+        if keyCode == 259 then
+            return true, 10
+        elseif keyCode == 257 or keyCode == 335 then
+            return true, 11
         end
+        return false
     end
+
+    if key == "." then
+        return true, 10
+    elseif keyCode and keyCode >= 0 and keyCode <= 9 then
+        return true, keyCode
+    end
+
     return false
 end
 
@@ -594,7 +622,7 @@ while true do
                     if (betting[pNum][1]) then
                         if (betting[pNum][3]) then
                             if (betting[pNum][2] == false) then
-                                local isKey, keyNum = pinpad(data[5][2])
+                                local isKey, keyNum = pinpad(data[5][2], data[5][1])
                                 if (isKey) then
                                     if keyNum == 10 then
                                         if string.len(text[pNum][1]) > 0 then
@@ -661,7 +689,7 @@ while true do
                     else
                         if (betting[pNum][3]) then
                             if (betting[pNum][2] == false) then
-                                local isKey, keyNum = pinpad(data[5][2])
+                                local isKey, keyNum = pinpad(data[5][2], data[5][1])
                                 if (isKey) then
                                     if keyNum == 10 then
                                         if string.len(text[pNum][2]) > 0 then
@@ -737,9 +765,11 @@ while true do
             textRem(colours.black, v)
             local cash = tonumber(text[k][1])
             if Gres[k] == 10 then
+                playOutcomeSound("bust")
                 writeCenterRem("Bust", 6, v)
                 cash = 0
             elseif Gres[k] == 11 then
+                playOutcomeSound("win")
                 textRem(colours.red, v)
                 writeCenterRem("Win", 6, v)
                 cash = cash + math.floor(cash * 0.95)
@@ -781,16 +811,20 @@ while true do
             if Gres[k] == 0 then
                 writeCenterRem("Error. Returning money", 6, v)
             elseif Gres[k] == 1 then
+                playOutcomeSound("win")
                 textRem(colours.red, v)
                 writeCenterRem("Win", 6, v)
                 cash = cash + math.floor(cash * 0.95)
             elseif Gres[k] == 2 then
+                playOutcomeSound("lose")
                 writeCenterRem("Lose", 6, v)
                 cash = 0
             elseif Gres[k] == 3 then
+                playOutcomeSound("push")
                 textRem(colours.white, v)
                 writeCenterRem("Push", 6, v)
             elseif Gres[k] == 10 then
+                playOutcomeSound("bust")
                 writeCenterRem("Bust", 6, v)
                 cash = 0
             else
