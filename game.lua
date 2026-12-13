@@ -296,7 +296,7 @@ function drawScreen(sNum, dub, play, blank)
             drawCard(cords[table.maxn(cards.dealer)][k], 4, v[2], v[3])
         end
     end
-    for k, v in pairs(cards.player) do    
+    for k, v in pairs(cards.player) do
         for k2, v2 in pairs(cards.player[k]) do
             drawCard(pCords[table.maxn(players)][k], yCords[k2], v2[2], v2[3], v)
         end
@@ -313,6 +313,54 @@ end
 function writeCenter(text, y)
     term.setCursorPos(math.floor(26 - (string.len(text) / 2)), y)
     term.write(text)
+end
+
+local countdownDigits = {
+    ["0"] = {"111", "101", "101", "101", "111"},
+    ["1"] = {"010", "110", "010", "010", "111"},
+    ["2"] = {"111", "001", "111", "100", "111"},
+    ["3"] = {"111", "001", "111", "001", "111"},
+    ["4"] = {"101", "101", "111", "001", "001"},
+    ["5"] = {"111", "100", "111", "001", "111"},
+    ["6"] = {"111", "100", "111", "101", "111"},
+    ["7"] = {"111", "001", "010", "010", "010"},
+    ["8"] = {"111", "101", "111", "101", "111"},
+    ["9"] = {"111", "101", "111", "001", "111"}
+}
+
+local function drawMainCountdown(seconds)
+    local width, height = term.getSize()
+    local value = tostring(seconds)
+    local scaleX = math.max(1, math.min(3, math.floor(width / (#value * 4 - 1))))
+    local scaleY = math.max(1, math.min(2, math.floor((height - 5) / 5)))
+    local digitWidth = (#value * 4 - 1) * scaleX
+    local xStart = math.max(1, math.floor((width - digitWidth) / 2) + 1)
+    local yStart = math.max(3, math.floor((height - 5 * scaleY) / 2) + 1)
+
+    term.setBackgroundColor(colors.green)
+    term.setTextColor(colors.white)
+    term.clear()
+    local title = "ROUND STARTS IN"
+    term.setCursorPos(math.max(1, math.floor((width - #title) / 2) + 1), 2)
+    term.write(title)
+
+    term.setBackgroundColor(colors.yellow)
+    for digitIndex = 1, #value do
+        local digit = countdownDigits[value:sub(digitIndex, digitIndex)]
+        for row = 1, 5 do
+            for column = 1, 3 do
+                if digit[row]:sub(column, column) == "1" then
+                    for dy = 0, scaleY - 1 do
+                        term.setCursorPos(xStart + ((digitIndex - 1) * 4 + column - 1) * scaleX,
+                            yStart + (row - 1) * scaleY + dy)
+                        term.write(string.rep(" ", scaleX))
+                    end
+                end
+            end
+        end
+    end
+    term.setBackgroundColor(colors.green)
+    term.setTextColor(colors.white)
 end
 
 function getDrive(drive)
@@ -412,9 +460,9 @@ function allStand()
     for p, t in pairs(cards.player) do
         total[p] = getTotal(t)
     end
-    
+
     local ress = {}
-    
+
     for k, v in pairs(cards.player) do
         if total[k] > 21 then
             ress[k] = 10
@@ -422,7 +470,7 @@ function allStand()
             ress[k] = 11
         end
     end
-    
+
     local dTotal = getTotal(cards.dealer)
     while dTotal < 16 do
         num = math.random(1, table.maxn(cards.deck))
@@ -463,13 +511,13 @@ function mirrorGame(gPlayer, playerNum)
     card = cards.deck[num]
     table.remove(cards.deck, num)
     table.insert(cards.player[playerNum], card)
-    
+
     num = math.random(1, table.maxn(cards.deck))
     card = cards.deck[num]
     table.remove(cards.deck, num)
     table.insert(cards.player[playerNum], card)
     drawScreen(playerNum, Du, true, true)
-    
+
     local loop = true
     while loop do
         local data = {os.pullEvent()}
@@ -495,7 +543,7 @@ function mirrorGame(gPlayer, playerNum)
                                 table.remove(cards.deck, num)
                                 table.insert(cards.player[playerNum], card)
                                 drawScreen(playerNum, Du, true, true)
-                                
+
                                 local total = getTotal(cards.player[playerNum])
                                 if total > 21 then
                                     --Player bust--
@@ -504,7 +552,7 @@ function mirrorGame(gPlayer, playerNum)
                                     writeCenterRem("Bust", 6, gPlayer)
                                     return
                                 end
-                                
+
                                 if table.maxn(cards.player[playerNum]) > 6 then
                                     --Got 7 cards win out bust--
                                     backgroundRem(colours.green, gPlayer)
@@ -523,7 +571,7 @@ function mirrorGame(gPlayer, playerNum)
                                     card = cards.deck[num]
                                     table.remove(cards.deck, num)
                                     table.insert(cards.player[playerNum], card)
-                                        
+
                                     drawScreen(playerNum, Du, true, true)
                                     backgroundRem(colours.green, gPlayer)
                                     textRem(colours.black, gPlayer)
@@ -537,7 +585,7 @@ function mirrorGame(gPlayer, playerNum)
                     end
                 end
             end
-        end         
+        end
     end
 end
 
@@ -584,6 +632,7 @@ while true do
         if bettingDeadline then
             local seconds = math.max(0, math.ceil((bettingDeadline - os.epoch("utc")) / 1000))
             if seconds ~= lastCountdown then
+                drawMainCountdown(seconds)
                 for _, player in pairs(players) do
                     backgroundRem(colours.green, player)
                     textRem(colours.yellow, player)
@@ -766,7 +815,7 @@ while true do
     card = cards.deck[num]
     table.remove(cards.deck, num)
     table.insert(cards.dealer, card)
-    
+
     num = math.random(1, table.maxn(cards.deck))
     card = cards.deck[num]
     table.remove(cards.deck, num)
