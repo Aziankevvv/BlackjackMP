@@ -112,4 +112,4 @@ deck = {
 dealer = {}
 
 --Must be a {}, for every mirror client--
-player = {{}, {}, {}}
+player = {{}, {}, {}, {}}

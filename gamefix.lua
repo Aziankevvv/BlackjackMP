@@ -21,7 +21,7 @@ local pCords = {
     {22},
     {14, 30},
     {7, 22, 38},
-    {5, 15, 25, 41},
+    {4, 16, 28, 40},
     {2, 12, 23, 33, 43}
 }
 
@@ -45,8 +45,27 @@ local monSide = "right"
 local modemSide = "bottom"
 local server = 6829
 local mainC = 5 --channel for sending stuff to the server--
-local players = {10, 20, 30} --there should be a channel for every mirror client--
-local drives = {"drive_70", "drive_69", "drive_68"} --there should be a drive name for every mirror client--
+-- Entries at the same index belong to the same player station, from left to right.
+local players = {10, 40, 20, 30}
+local driveConfigPath = "/blackjackMP/drives.cfg"
+if not fs.exists(driveConfigPath) then
+    error("Drive setup missing. Run setup-four-players first.", 0)
+end
+local driveFile = fs.open(driveConfigPath, "r")
+if not driveFile then error("Cannot read drive setup.", 0) end
+local driveData = driveFile.readAll()
+driveFile.close()
+local validConfig, drives = pcall(textutils.unserialize, driveData)
+if not validConfig or type(drives) ~= "table" or #drives ~= #players then
+    error("Invalid drive setup. Run setup-four-players again.", 0)
+end
+local seenDrives = {}
+for index = 1, #players do
+    if type(drives[index]) ~= "string" or seenDrives[drives[index]] then
+        error("Invalid drive setup. Run setup-four-players again.", 0)
+    end
+    seenDrives[drives[index]] = true
+end
 local betting = {{}}
 local text = {{}}
 local allInSelected = {}
@@ -307,6 +326,13 @@ function drawButtons(double, bPlayer)
     end
 end
 
+local function cardX(positions, count, index)
+    if positions[count] then return positions[count][index] end
+    -- Spread additional cards across the 51-column display without exceeding it.
+    local step = count > 1 and math.max(1, math.min(8, math.floor(44 / (count - 1)))) or 0
+    return math.max(1, math.floor((51 - ((count - 1) * step + 7)) / 2) + 1) + (index - 1) * step
+end
+
 function drawScreen(sNum, dub, play, blank)
     clearScreen(false)
     if (blank) then
@@ -314,7 +340,7 @@ function drawScreen(sNum, dub, play, blank)
         drawBack(cords[2][2], 4)
     else
         for k, v in pairs(cards.dealer) do
-            drawCard(cords[table.maxn(cards.dealer)][k], 4, v[2], v[3])
+            drawCard(cardX(cords, table.maxn(cards.dealer), k), 4, v[2], v[3])
         end
     end
     for k, v in pairs(cards.player) do
@@ -326,7 +352,7 @@ function drawScreen(sNum, dub, play, blank)
         clearScreenRem(false, false, players[sNum])
         drawButtons(dub, players[sNum])
         for k, v in pairs(cards.player[sNum]) do
-            drawCardRem(mCords[table.maxn(cards.player[sNum])][k], 10, v[2], v[3], players[sNum])
+            drawCardRem(cardX(mCords, table.maxn(cards.player[sNum]), k), 10, v[2], v[3], players[sNum])
         end
     end
 end
@@ -628,18 +654,12 @@ while true do
         end
     end
     --Betting setup--
-    betting = {   --there should be a row of {false, false} for evey mirror client--
-        {false, false, false, 0, 0}, --is betting, done betting, is pin, id, balance--
-        {false, false, false, 0, 0},
-        {false, false, false, 0, 0}
-    }
-
-    --there should be a {"", ""} for evey mirror client--
-    text = {
-        {"", ""}, --bet amount, pin--
-        {"", ""},
-        {"", ""}
-    }
+    betting = {}
+    text = {}
+    for index = 1, #players do
+        betting[index] = {false, false, false, 0, 0} --betting, confirmed, card present, ID, balance
+        text[index] = {"", ""} --bet amount, PIN
+    end
 
     clearScreen(true)
     for _, player in pairs(players) do
@@ -852,6 +872,10 @@ while true do
 
     --Main setup--
     os.loadAPI("blackjackMP/cards.lua")
+    -- Support older cards.lua files which contain only three player hands.
+    for index = 1, #players do
+        cards.player[index] = cards.player[index] or {}
+    end
     clearScreen(false)
 
     --Get dealers cards--
