@@ -315,6 +315,17 @@ function clearScreenRem(idle, insert, Splayer)
 end
 
 function drawBetRem(PIN, number, Bplayer)
+    local account = PIN and number or nil
+    if not PIN then
+        for index, player in ipairs(players) do
+            if player == Bplayer then
+                account = betting[index][4]
+                break
+            end
+        end
+    end
+    local entry = account and limits[tostring(account)] or nil
+    local totalPlayed = entry and (entry.totalRounds or entry.rounds) or 0
     clearScreenRem(false, false, Bplayer)
     picRem("logo", 20, 4, Bplayer)
     backgroundRem(colours.green, Bplayer)
@@ -330,10 +341,10 @@ function drawBetRem(PIN, number, Bplayer)
     textRem(1, Bplayer)
     if (PIN) then
         writeRem("PIN:", Bplayer)
-        local entry = limits[tostring(number)]
         local roundsLeft = math.max(0, maxGames - (entry and entry.rounds or 0))
         backgroundRem(colours.green, Bplayer)
         textRem(colours.yellow, Bplayer)
+        writeCenterRem("Total played: " .. totalPlayed, 14, Bplayer)
         writeCenterRem("Games left: " .. roundsLeft .. " / " .. maxGames, 15, Bplayer)
     else
         writeRem("BET:", Bplayer)
@@ -342,6 +353,7 @@ function drawBetRem(PIN, number, Bplayer)
         backgroundRem(colours.green, Bplayer)
         textRem(colours.black, Bplayer)
         writeCenterRem("Max bet: $10000", 14, Bplayer)
+        writeCenterRem("Total played: " .. totalPlayed, 15, Bplayer)
     end
     drawX(Bplayer)
 end
