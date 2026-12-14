@@ -498,20 +498,35 @@ local function drawMainHand(seat, hand, y)
 
     local left, right = mainSeatBounds(seat)
     local available = right - left + 1
+    -- Keep a visible gap between neighbouring players whenever space permits.
+    if count >= 4 and available >= count * 2 + 2 then
+        left = left + 1
+        right = right - 1
+        available = right - left + 1
+    end
     local step = count > 1 and math.min(8, math.floor((available - 7) / (count - 1))) or 0
 
-    if count > 1 and step < 3 then
-        -- With many cards, use compact faces so every rank remains legible.
+    if count >= 4 or (count > 1 and step < 3) then
+        -- Four or more cards use compact faces inside this player's slot.
         local faceWidth = math.max(2, math.min(3, math.floor(available / count)))
         local start = left + math.max(0, math.floor((available - count * faceWidth) / 2))
         for index, card in ipairs(hand) do
             local x = start + (index - 1) * faceWidth
             local blackSuit = card[3] == "\5" or card[3] == "\6"
-            term.setBackgroundColor(colors.white)
+            local faceColor = index % 2 == 0 and colors.lightGray or colors.white
+            term.setBackgroundColor(faceColor)
             term.setTextColor(blackSuit and colors.black or colors.red)
             for row = 0, 3 do
                 term.setCursorPos(x, y + row)
                 term.write(string.rep(" ", faceWidth))
+            end
+            if faceWidth >= 3 then
+                term.setBackgroundColor(colors.black)
+                for row = 0, 3 do
+                    term.setCursorPos(x + faceWidth - 1, y + row)
+                    term.write(" ")
+                end
+                term.setBackgroundColor(faceColor)
             end
             term.setCursorPos(x, y)
             term.write(cardRank(card[2]))
