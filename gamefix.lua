@@ -267,7 +267,15 @@ function picRem(picName, x, y, player)
     modem.transmit(player, mainC, msg)
 end
 
+local function cardRank(value)
+    if type(value) == "number" and value == math.floor(value) then
+        return string.format("%.0f", value)
+    end
+    return tostring(value)
+end
+
 function drawCardRem(x, y, char, suit, Cplayer)
+    local rank = cardRank(char)
     if (suit == "\5" or suit == "\6") then
         colour = colours.black
     else
@@ -277,15 +285,15 @@ function drawCardRem(x, y, char, suit, Cplayer)
     cursorRem(x + 1, y + 1, Cplayer)
     backgroundRem(1, Cplayer)
     textRem(colour, Cplayer)
-    writeRem(char, Cplayer)
+    writeRem(rank, Cplayer)
     cursorRem(x + 3, y + 3, Cplayer)
     writeRem(suit, Cplayer)
-    if char == 10 then
+    if rank == "10" then
         cursorRem(x + 4, y + 5, Cplayer)
     else
         cursorRem(x + 5, y + 5, Cplayer)
     end
-    writeRem(char, Cplayer)
+    writeRem(rank, Cplayer)
 end
 
 function clearScreenRem(idle, insert, Splayer)
@@ -322,6 +330,11 @@ function drawBetRem(PIN, number, Bplayer)
     textRem(1, Bplayer)
     if (PIN) then
         writeRem("PIN:", Bplayer)
+        local entry = limits[tostring(number)]
+        local roundsLeft = math.max(0, maxGames - (entry and entry.rounds or 0))
+        backgroundRem(colours.green, Bplayer)
+        textRem(colours.yellow, Bplayer)
+        writeCenterRem("Games left: " .. roundsLeft .. " / " .. maxGames, 15, Bplayer)
     else
         writeRem("BET:", Bplayer)
     end
@@ -411,6 +424,7 @@ function clearScreen(insert)
 end
 
 function drawCard(x, y, char, suit)
+    local rank = cardRank(char)
     if (suit == "\5" or suit == "\6") then
         colour = colours.black
     else
@@ -421,15 +435,15 @@ function drawCard(x, y, char, suit)
     term.setCursorPos(x + 1, y + 1)
     term.setBackgroundColour(1)
     term.setTextColor(colour)
-    term.write(char)
+    term.write(rank)
     term.setCursorPos(x + 3, y + 3)
     term.write(suit)
-    if char == 10 then
+    if rank == "10" then
         term.setCursorPos(x + 4, y + 5)
     else
         term.setCursorPos(x + 5, y + 5)
     end
-    term.write(char)
+    term.write(rank)
 end
 
 function drawBack(x, y)
@@ -472,6 +486,50 @@ local function mainPlayerX(index)
     return math.max(1, math.min(width - 6, math.floor((index - 0.5) * slot - 3)))
 end
 
+local function mainSeatBounds(index)
+    local width = term.getSize()
+    return math.floor((index - 1) * width / #players) + 1,
+        math.floor(index * width / #players)
+end
+
+local function drawMainHand(seat, hand, y)
+    local count = #hand
+    if count == 0 then return end
+
+    local left, right = mainSeatBounds(seat)
+    local available = right - left + 1
+    local step = count > 1 and math.min(8, math.floor((available - 7) / (count - 1))) or 0
+
+    if count > 1 and step < 3 then
+        -- With many cards, use compact faces so every rank remains legible.
+        local faceWidth = math.max(2, math.min(3, math.floor(available / count)))
+        local start = left + math.max(0, math.floor((available - count * faceWidth) / 2))
+        for index, card in ipairs(hand) do
+            local x = start + (index - 1) * faceWidth
+            local blackSuit = card[3] == "\5" or card[3] == "\6"
+            term.setBackgroundColor(colors.white)
+            term.setTextColor(blackSuit and colors.black or colors.red)
+            for row = 0, 3 do
+                term.setCursorPos(x, y + row)
+                term.write(string.rep(" ", faceWidth))
+            end
+            term.setCursorPos(x, y)
+            term.write(cardRank(card[2]))
+            term.setCursorPos(x, y + 2)
+            term.write(card[3])
+        end
+        term.setBackgroundColor(colors.green)
+        term.setTextColor(colors.white)
+        return
+    end
+
+    local width = (count - 1) * step + 7
+    local start = left + math.max(0, math.floor((available - width) / 2))
+    for index, card in ipairs(hand) do
+        drawCard(start + (index - 1) * step, y, card[2], card[3])
+    end
+end
+
 local function mainDealerX(count, index)
     local width = term.getSize()
     local step = count > 1 and math.max(1, math.min(8, math.floor((width - 7) / (count - 1)))) or 0
@@ -489,13 +547,9 @@ function drawScreen(sNum, dub, play, blank)
             drawCard(mainDealerX(table.maxn(cards.dealer), k), 4, v[2], v[3])
         end
     end
-    local _, height = term.getSize()
     local playerY = mainPlayerY()
-    local playerStep = math.max(1, math.min(2, math.floor((height - playerY - 7) / 6)))
-    for k, v in pairs(cards.player) do
-        for k2, v2 in pairs(cards.player[k]) do
-            drawCard(mainPlayerX(k), playerY + (k2 - 1) * playerStep, v2[2], v2[3])
-        end
+    for seat, hand in ipairs(cards.player) do
+        drawMainHand(seat, hand, playerY)
     end
     if (play) then
         clearScreenRem(false, false, players[sNum])
@@ -801,7 +855,8 @@ rednet.open(bankSide)
 m = peripheral.wrap(monSide)
 m.setTextScale(1)
 local monitorWidth, monitorHeight = m.getSize()
-if monitorWidth < 40 or monitorHeight < 26 then m.setTextScale(0.5) end
+-- Leave room for two full cards per station on a four-player table.
+if monitorWidth < 56 or monitorHeight < 26 then m.setTextScale(0.5) end
 term.redirect(m)
 
 local function runGame()
