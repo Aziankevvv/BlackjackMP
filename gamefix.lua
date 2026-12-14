@@ -72,10 +72,8 @@ for index = 1, #players do
 end
 local betting = {{}}
 local text = {{}}
-local allInSelected = {}
 local allInConfirmed = {}
 local cooldownDisplays = {}
-local cooldownTick = nil
 local roundInProgress = false
 local activeFinalCards = {}
 
@@ -200,6 +198,16 @@ function deposit(account, amount, ATM, pin)
     return false, "oof"
 end
 
+-- A refund is not retried automatically if the bank response is missing.
+local function refundBet(account, amount, ATM, pin)
+    rednet.send(server, {"dep", account, amount, ATM, pin}, "banking")
+    local sender, message = rednet.receive("banking", 5)
+    if sender == server and type(message) == "table" and message[1] == "depR" then
+        return message[2], message[3], true
+    end
+    return false, "Bank response unknown", false
+end
+
 function withdraw(account, amount, ATM, pin)
     local msg = {"wit", account, amount, ATM, pin}
     rednet.send(server, msg, "banking")
@@ -321,10 +329,6 @@ function drawBetRem(PIN, number, Bplayer)
         backgroundRem(colours.green, Bplayer)
         textRem(colours.black, Bplayer)
         writeCenterRem("Max bet: $10000", 14, Bplayer)
-        backgroundRem(colours.orange, Bplayer)
-        textRem(colours.white, Bplayer)
-        cursorRem(3, 17, Bplayer)
-        writeRem(" ALL IN ", Bplayer)
     end
     drawX(Bplayer)
 end
@@ -361,9 +365,6 @@ local function updateCooldownDisplays()
             display.shown = seconds
         end
     end
-    -- Banking calls can consume timer events; always re-arm after returning.
-    if cooldownTick then os.cancelTimer(cooldownTick) end
-    cooldownTick = next(cooldownDisplays) and os.startTimer(1) or nil
 end
 
 function checkX(x, y)
@@ -381,6 +382,13 @@ function drawX(Xplayer)
     writeRem("X", Xplayer)
 end
 
+local function drawCancel(player)
+    backgroundRem(colours.red, player)
+    textRem(colours.white, player)
+    cursorRem(3, 17, player)
+    writeRem(" CANCEL ", player)
+end
+
 function clearScreen(insert)
     term.setBackgroundColour(colours.green)
     term.clear()
@@ -393,9 +401,12 @@ function clearScreen(insert)
     term.write("Made By Aziankevvv, Please Report Bugs")
     if (insert) then
         local pic = paintutils.loadImage("/blackjackMP/logo.nfp")
-        paintutils.drawImage(pic, 20, 14)
+        local width, height = term.getSize()
+        local logoX = math.max(1, math.floor((width - 12) / 2) + 1)
+        local logoY = math.max(4, math.floor((height - 7) / 2) - 2)
+        paintutils.drawImage(pic, logoX, logoY)
         term.setBackgroundColour(colours.green)
-        writeCenter("Please insert card", 23)
+        writeCenter("Please insert card", math.min(height, logoY + 9))
     end
 end
 
@@ -450,19 +461,40 @@ local function cardX(positions, count, index)
     return math.max(1, math.floor((51 - ((count - 1) * step + 7)) / 2) + 1) + (index - 1) * step
 end
 
+local function mainPlayerY()
+    local _, height = term.getSize()
+    return math.max(4, math.min(math.max(13, math.floor(height * 0.52)), height - 13))
+end
+
+local function mainPlayerX(index)
+    local width = term.getSize()
+    local slot = width / #players
+    return math.max(1, math.min(width - 6, math.floor((index - 0.5) * slot - 3)))
+end
+
+local function mainDealerX(count, index)
+    local width = term.getSize()
+    local step = count > 1 and math.max(1, math.min(8, math.floor((width - 7) / (count - 1)))) or 0
+    local start = math.max(1, math.floor((width - ((count - 1) * step + 7)) / 2) + 1)
+    return start + (index - 1) * step
+end
+
 function drawScreen(sNum, dub, play, blank)
     clearScreen(false)
     if (blank) then
-        drawCard(cords[2][1], 4, cards.dealer[1][2], cards.dealer[1][3])
-        drawBack(cords[2][2], 4)
+        drawCard(mainDealerX(2, 1), 4, cards.dealer[1][2], cards.dealer[1][3])
+        drawBack(mainDealerX(2, 2), 4)
     else
         for k, v in pairs(cards.dealer) do
-            drawCard(cardX(cords, table.maxn(cards.dealer), k), 4, v[2], v[3])
+            drawCard(mainDealerX(table.maxn(cards.dealer), k), 4, v[2], v[3])
         end
     end
+    local _, height = term.getSize()
+    local playerY = mainPlayerY()
+    local playerStep = math.max(1, math.min(2, math.floor((height - playerY - 7) / 6)))
     for k, v in pairs(cards.player) do
         for k2, v2 in pairs(cards.player[k]) do
-            drawCard(pCords[table.maxn(players)][k], yCords[k2], v2[2], v2[3], v)
+            drawCard(mainPlayerX(k), playerY + (k2 - 1) * playerStep, v2[2], v2[3])
         end
     end
     if (play) then
@@ -475,7 +507,8 @@ function drawScreen(sNum, dub, play, blank)
 end
 
 function writeCenter(text, y)
-    term.setCursorPos(math.floor(26 - (string.len(text) / 2)), y)
+    local width = term.getSize()
+    term.setCursorPos(math.max(1, math.floor((width - string.len(text)) / 2) + 1), y)
     term.write(text)
 end
 
@@ -495,8 +528,8 @@ local countdownDigits = {
 local function drawMainCountdown(seconds)
     local width, height = term.getSize()
     local value = tostring(seconds)
-    local scaleX = math.max(1, math.min(3, math.floor(width / (#value * 4 - 1))))
-    local scaleY = math.max(1, math.min(2, math.floor((height - 5) / 5)))
+    local scaleX = math.max(1, math.min(5, math.floor(width / (#value * 4 - 1))))
+    local scaleY = math.max(1, math.min(3, math.floor((height - 5) / 5)))
     local digitWidth = (#value * 4 - 1) * scaleX
     local xStart = math.max(1, math.floor((width - digitWidth) / 2) + 1)
     local yStart = math.max(3, math.floor((height - 5 * scaleY) / 2) + 1)
@@ -685,9 +718,7 @@ function mirrorGame(gPlayer, playerNum)
 
     local loop = true
     while loop do
-        updateCooldownDisplays()
         local data = {os.pullEvent()}
-        if data[1] == "timer" and data[2] == cooldownTick then cooldownTick = nil end
         if data[1] == "disk" then
             local isDrive, index = getDrive(data[2])
             if isDrive then
@@ -768,14 +799,15 @@ modem.open(mainC)
 rednet.open(bankSide)
 
 m = peripheral.wrap(monSide)
+m.setTextScale(1)
+local monitorWidth, monitorHeight = m.getSize()
+if monitorWidth < 40 or monitorHeight < 26 then m.setTextScale(0.5) end
 term.redirect(m)
 
+local function runGame()
 while true do
     roundInProgress = false
-    allInSelected = {}
     allInConfirmed = {}
-    if cooldownTick then os.cancelTimer(cooldownTick) end
-    cooldownTick = nil
     -- Return cards inserted while the previous round was settling.
     for index, drive in ipairs(drives) do
         if peripheral.getType(drive) == "drive" and disk.isPresent(drive) then
@@ -808,8 +840,9 @@ while true do
     local bettingDeadline = nil
     local countdownTimer = nil
     local lastCountdown = nil
+    local roundSnapshots = {}
+    local refundBlocked = false
     while loop do
-        updateCooldownDisplays()
         if bettingDeadline then
             local seconds = math.max(0, math.ceil((bettingDeadline - os.epoch("utc")) / 1000))
             if seconds ~= lastCountdown then
@@ -831,8 +864,10 @@ while true do
         local pNum = 0
         local tNum = 0
         local data = {os.pullEvent()}
-        if data[1] == "timer" and data[2] == cooldownTick then cooldownTick = nil end
-        if data[1] == "disk" then
+        if refundBlocked and data[1] == "disk" then
+            local isDrive = getDrive(data[2])
+            if isDrive then disk.eject(data[2]) end
+        elseif data[1] == "disk" and not refundBlocked then
             isP, pNum = getDrive(data[2])
             if (isP) then
                 local id = disk.getID(data[2])
@@ -865,11 +900,64 @@ while true do
                     end
                 end
             end
-        elseif data[1] == "modem_message" then
+        elseif data[1] == "modem_message" and not refundBlocked then
             isP, pNum = getPlayer(data[4])
             if (isP) then
                 if data[5][1] == "mouse_click" then
-                    if (betting[pNum][3]) then
+                    if betting[pNum][2] and data[5][4] == 17 and data[5][3] >= 3 and data[5][3] <= 10 then
+                        local account = betting[pNum][4]
+                        local amount = tonumber(text[pNum][1])
+                        local returned, reason, bankReplied = refundBet(account, amount, atm, text[pNum][2])
+                        if returned then
+                            undoReservedRound(account, roundSnapshots[pNum])
+                            roundSnapshots[pNum] = nil
+                            betting[pNum] = {false, false, false, 0, 0}
+                            text[pNum] = {"", ""}
+                            allInConfirmed[pNum] = nil
+                            clearScreenRem(true, false, players[pNum])
+                            writeCenterRem("Bet refunded: $" .. amount, 12, players[pNum])
+                            writeCenterRem("Please insert card", 14, players[pNum])
+                            local readyPlayers = 0
+                            for _, entry in ipairs(betting) do
+                                if entry[2] then readyPlayers = readyPlayers + 1 end
+                            end
+                            if readyPlayers < 2 then
+                                bettingDeadline = nil
+                                lastCountdown = nil
+                                if countdownTimer then os.cancelTimer(countdownTimer) end
+                                countdownTimer = nil
+                                clearScreen(readyPlayers == 0)
+                                if readyPlayers == 1 then writeCenter("Waiting for another player", 13) end
+                                for index, entry in ipairs(betting) do
+                                    if entry[2] then
+                                        backgroundRem(colours.green, players[index])
+                                        textRem(colours.yellow, players[index])
+                                        cursorRem(1, 16, players[index])
+                                        lineRem(16, players[index])
+                                        writeCenterRem("Waiting for another player", 16, players[index])
+                                    end
+                                end
+                            end
+                        elseif bankReplied then
+                            backgroundRem(colours.green, players[pNum])
+                            textRem(colours.black, players[pNum])
+                            writeCenterRem("Refund failed: " .. tostring(reason), 14, players[pNum])
+                        else
+                            -- The deposit may have succeeded. Freeze betting to avoid double refunds.
+                            refundBlocked = true
+                            bettingDeadline = nil
+                            if countdownTimer then os.cancelTimer(countdownTimer) end
+                            countdownTimer = nil
+                            cooldownDisplays = {}
+                            for _, player in ipairs(players) do
+                                clearScreenRem(false, false, player)
+                                writeCenterRem("Refund status unknown", 12, player)
+                                writeCenterRem("Please contact staff", 14, player)
+                            end
+                            clearScreen(false)
+                            writeCenter("Refund status unknown - contact staff", 13)
+                        end
+                    elseif (betting[pNum][3]) then
                         if (betting[pNum][2] == false) then
                             if (checkX(data[5][3], data[5][4])) then
                                 betting[pNum][1] = false
@@ -878,29 +966,7 @@ while true do
                                 betting[pNum][5] = 0
                                 text[pNum][1] = ""
                                 text[pNum][2] = ""
-                                allInSelected[pNum] = nil
                                 clearScreenRem(true, true, players[pNum])
-                            elseif betting[pNum][1] and data[5][4] == 17 and data[5][3] >= 3 and data[5][3] <= 10 then
-                                local allInAmount = betting[pNum][5]
-                                if allInAmount and allInAmount > maxBet then
-                                    backgroundRem(colours.green, players[pNum])
-                                    textRem(colours.black, players[pNum])
-                                    writeCenterRem("ALL IN exceeds $10000 limit", 15, players[pNum])
-                                elseif allInAmount and allInAmount > 0 then
-                                    text[pNum][1] = tostring(allInAmount)
-                                    allInSelected[pNum] = allInAmount
-                                    backgroundRem(colours.green, players[pNum])
-                                    textRem(colours.black, players[pNum])
-                                    cursorRem(1, 13, players[pNum])
-                                    lineRem(13, players[pNum])
-                                    cursorRem(20, 13, players[pNum])
-                                    writeRem("BET: " .. text[pNum][1], players[pNum])
-                                    writeCenterRem("Press Enter to confirm", 15, players[pNum])
-                                else
-                                    backgroundRem(colours.green, players[pNum])
-                                    textRem(colours.black, players[pNum])
-                                    writeCenterRem("No funds available", 15, players[pNum])
-                                end
                             end
                         end
                     end
@@ -912,7 +978,6 @@ while true do
                                 if (isKey) then
                                     if keyNum == 10 then
                                         if string.len(text[pNum][1]) > 0 then
-                                            allInSelected[pNum] = nil
                                             text[pNum][1] = string.sub(text[pNum][1], 1, string.len(text[pNum][1]) -1)
                                             backgroundRem(colours.green, players[pNum])
                                             textRem(1, players[pNum])
@@ -934,11 +999,11 @@ while true do
                                                     backgroundRem(colours.green, players[pNum])
                                                     if (suc) then
                                                         writeCenterRem("Your bet of $".. text[pNum][1].. " has been set", 13, players[pNum])
-                                                        writeCenterRem("You cant undo this but if you walk away", 14, players[pNum])
-                                                        writeCenterRem("your card wont be saved!", 15, players[pNum])
+                                                        writeCenterRem("Cancel before the round starts", 14, players[pNum])
+                                                        drawCancel(players[pNum])
                                                         betting[pNum][2] = true
-                                                        allInConfirmed[pNum] = allInSelected[pNum] ~= nil
-                                                            and tonumber(text[pNum][1]) == allInSelected[pNum]
+                                                        roundSnapshots[pNum] = previous
+                                                        allInConfirmed[pNum] = amount == betting[pNum][5]
                                                         local readyPlayers = 0
                                                         for _, entry in ipairs(betting) do
                                                             if entry[2] then readyPlayers = readyPlayers + 1 end
@@ -948,8 +1013,9 @@ while true do
                                                             writeCenterRem("Waiting for another player", 16, players[pNum])
                                                             clearScreen(false)
                                                             writeCenter("Waiting for another player", 13)
-                                                        elseif not bettingDeadline then
+                                                        else
                                                             bettingDeadline = os.epoch("utc") + 10000
+                                                            lastCountdown = nil
                                                         end
                                                     else
                                                         if bankReplied then
@@ -988,7 +1054,6 @@ while true do
                                         end
                                     elseif keyNum >= 0 and keyNum <= 9 then
                                         if string.len(text[pNum][1]) < 5 then
-                                            allInSelected[pNum] = nil
                                             text[pNum][1] = text[pNum][1].. keyNum
                                             backgroundRem(colours.green, players[pNum])
                                             textRem(1, players[pNum])
@@ -1118,10 +1183,10 @@ while true do
 
         term.setBackgroundColor(colours.green)
         term.setTextColor(colors.black)
-        writeCenter("Dealer bust", yCords[1] - 3)
+        writeCenter("Dealer bust", mainPlayerY() - 2)
         for k, v in pairs(roundPlayers) do
             term.setTextColor(colors.black)
-            term.setCursorPos(pCords[table.maxn(players)][k], yCords[1] - 1)
+            term.setCursorPos(mainPlayerX(k), mainPlayerY() - 1)
             if Gres[k] == 10 then
                 term.write(" Bust")
             elseif Gres[k] == 11 then
@@ -1175,7 +1240,7 @@ while true do
         term.setBackgroundColor(colours.green)
         for k, v in pairs(roundPlayers) do
             term.setTextColor(colors.black)
-            term.setCursorPos(pCords[table.maxn(players)][k], yCords[1] - 1)
+            term.setCursorPos(mainPlayerX(k), mainPlayerY() - 1)
             if Gres[k] == 0 then
                 term.write(" Error")
             elseif Gres[k] == 1 then
@@ -1199,3 +1264,13 @@ while true do
     os.unloadAPI("blackjackMP/cards.lua") --Discard used deck
     sleep(7) --Allow time to see results
 end
+end
+
+local function runCooldownDisplays()
+    while true do
+        updateCooldownDisplays()
+        sleep(1)
+    end
+end
+
+parallel.waitForAny(runGame, runCooldownDisplays)

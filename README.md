@@ -5,6 +5,14 @@
 Auf dem Hauptcomputer `gamefix.lua`, `setup-four-players.lua` und `blackjackMP/cards.lua` installieren. Das Einrichtungsprogramm mit `setup-four-players` starten und dieselbe Diskette nacheinander in die vier Laufwerke von links nach rechts einlegen. Die Zuordnung wird unter `blackjackMP/drives.cfg` gespeichert. Nach einem Umbau das Einrichtungsprogramm erneut ausführen.
 
 Die Mirror-Kanäle von links nach rechts sind **10, 40, 20, 30**. Damit behalten die drei bisherigen Spieler ihre bisherigen Kanäle. Für den neuen zweiten Platz kann `mirror-player-4.lua` als `startup.lua` verwendet werden; die Dateien `logo.nfp`, `card.nfp` und `cardBack.nfp` müssen auf diesem Spielercomputer im Hauptverzeichnis liegen. Sein Modem ist standardmäßig `bottom`. Direkt angeschlossene Speaker werden automatisch erkannt. Wenn der Speaker über das Kabelnetz angeschlossen ist, spielt der Mirror-Client bei der ersten Einrichtung der Reihe nach Töne ab: Am Computer `y` eingeben, wenn der Ton am neuen Platz zu hören ist, sonst `n`. Die Auswahl wird in `blackjack-mirror-speaker.cfg` gespeichert.
+
+Eine Runde startet, sobald mindestens zwei Einsätze bestätigt wurden und der anschließende Countdown von zehn Sekunden abgelaufen ist. Jeder weitere bestätigte Einsatz setzt den Countdown auf zehn Sekunden zurück. Der erste Spieler sieht eine Wartemeldung; über **CANCEL** kann jeder seinen bestätigten Einsatz vor Rundenstart auf sein Bankkonto zurückerhalten. Fällt die Spielerzahl unter zwei, stoppt der Countdown. Der maximale Einsatz pro Hand beträgt 10.000 $, einschließlich Verdoppeln.
+
+Der Zehn-Sekunden-Countdown wird auf dem großen Monitor und auf allen Spielercomputern angezeigt. Beim Einlegen einer gesperrten Floppy zeigt der jeweilige Spielercomputer die verbleibende Cooldown-Zeit, auch während andere Spieler am Zug sind. Die Darstellung auf dem Hauptmonitor richtet sich nach seiner Bildschirmgröße und ist für einen 7×5-Monitor ausgelegt.
+
+Falls die Bank bei einem Storno nicht antwortet, wird die Runde angehalten und „Refund status unknown“ angezeigt. Das Bankkonto muss dann vom Betreiber geprüft werden, bevor der Vorgang fortgesetzt wird; ein zweiter automatischer Rückzahlungsversuch findet nicht statt.
+
+Nach 30 angenommenen Runden wird die Floppy-ID für 15 Minuten gesperrt. Beim Einlegen einer gesperrten Floppy zeigt der Spielerbildschirm die Restzeit. Die Zähler werden lokal auf dem Hauptcomputer unter `/blackjackMP/multiplayer_limits.dat` gespeichert und bleiben nach einem Neustart erhalten.
 <p align="center">
   <a href="https://github.com/MavricMC/CC-BlackjackMP/releases/"><img src="https://img.shields.io/github/downloads/MavricMC/CC-BlackjackMP/total.svg" alt="GitHub All Releases"/></a>
   <a href="https://github.com/MavricMC/CC-BlackjackMP/releases/"><img src="https://img.shields.io/github/release/MavricMC/CC-BlackjackMP.svg" alt="Release"/></a>
